@@ -104,9 +104,10 @@ if grep -n '{{`' "$RENDER" >&2; then
     problems=$((problems + 1))
 fi
 # argocd-cm: every multi-line value is YAML read by the controller; a broken resource.exclusions or
-# ignoreDifferences crash-loops it, and then Argo CD cannot sync the fix by itself.
+# ignoreDifferences crash-loops it, and then Argo CD cannot sync the fix by itself. Health checks
+# (resource.customizations.health.*) are Lua, not YAML: skipped.
 if yq -e 'select(.kind == "ConfigMap" and .metadata.name == "argocd-cm")' "$RENDER" >/dev/null 2>&1; then
-    for key in $(yq -N 'select(.kind == "ConfigMap" and .metadata.name == "argocd-cm") | .data | to_entries | .[] | select(.value | test("\n")) | .key' "$RENDER"); do
+    for key in $(yq -N 'select(.kind == "ConfigMap" and .metadata.name == "argocd-cm") | .data | to_entries | .[] | select(.value | test("\n")) | select(.key | test("^resource\.customizations\.health\.") | not) | .key' "$RENDER"); do
         if ! K="$key" yq -N 'select(.kind == "ConfigMap" and .metadata.name == "argocd-cm") | .data[strenv(K)]' "$RENDER" | yq -e '.' >/dev/null 2>&1; then
             echo "✘ argocd-cm $key is not valid YAML" >&2
             problems=$((problems + 1))
