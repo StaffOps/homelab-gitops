@@ -353,7 +353,7 @@ resources:
     # Grafana sidecar loads every ConfigMap labelled grafana_dashboard and files it under the folder named by the
     # grafana_folder annotation. JSON is inserted as-is (no tpl), so Grafana templates like legend formats stay.
     # Catalog of every dashboard: docs/dashboards/README.md
-    {{- $folders := dict "kubernetes" "Kubernetes" "networking" "Networking & Ingress" "security" "Security & Identity" "observability" "Observability" "platform" "GitOps & Platform" "data" "Databases" "ai" "AI & GPU" }}
+    {{- $folders := dict "kubernetes" "Kubernetes" "networking" "Networking & Ingress" "security" "Security & Identity" "observability" "Observability" "platform" "GitOps & Platform" "data" "Databases" "ai" "AI & GPU" "hosts" "External hosts" }}
     {{- range $dir, $title := $folders }}
     {{- range $f := readDir (printf "./dashboards/%s" $dir) }}
     {{- if hasSuffix ".json" $f }}

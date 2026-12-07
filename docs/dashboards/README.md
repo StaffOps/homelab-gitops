@@ -36,6 +36,15 @@ alert timeline and the most frequent alerts in the range. Its EMPTY panels mean 
 | Control plane | curated | `hl-kubernetes-control-plane` | `kubernetes/control-plane.json` |
 | kube-prometheus-stack (27 dashboards) | official | chart | `kube-prometheus-stack` |
 
+## External hosts
+
+Hosts outside the clusters, scraped over Tailscale (ScrapeConfig `external-hosts`, `cluster="external"`). CPU, memory and
+network of each one: *Node Exporter / Nodes*. "never" in the Dropbox panels means no such run was recorded yet.
+
+| Dashboard | Kind | UID | File |
+|-----------|------|-----|------|
+| File server (sv-fs00) | curated | `hl-hosts-fileserver` | `hosts/fileserver.json` |
+
 ## Networking & Ingress — [networking.md](networking.md)
 
 | Dashboard | Kind | UID | File |
