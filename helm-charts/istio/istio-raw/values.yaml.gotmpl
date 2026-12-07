@@ -83,3 +83,115 @@ resources:
           name: istiod
       spec:
           {{- readFile "./prometheus.rules.yaml" | nindent 10 }}
+    # Ambient re-enrolment after a node reboot: restarts ambient pods that ztunnel does not proxy (istio-cni "can't
+    # find netns for pod", no retry; incidents 2026-11-20, 11-25, 11-30). Logic and guards in ambient-reenroll.sh.
+    # Runs outside the mesh (istio-system is not ambient) and only talks to the API server, so it works while the
+    # mesh is broken. Detection without Prometheus: the AmbientPodsNotEnrolled alert dies with prometheus-kps-0.
+    - apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+          name: ambient-reenroll
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata:
+          name: ambient-reenroll
+      rules:
+          - apiGroups: [""]
+            resources: [pods]
+            verbs: [get, list, delete]
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata:
+          name: ambient-reenroll
+      roleRef:
+          apiGroup: rbac.authorization.k8s.io
+          kind: ClusterRole
+          name: ambient-reenroll
+      subjects:
+          - kind: ServiceAccount
+            name: ambient-reenroll
+            namespace: istio-system
+    # ztunnel's admin API (config_dump) listens on localhost only: reached through port-forward
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+          name: ambient-reenroll-portforward
+      rules:
+          - apiGroups: [""]
+            resources: [pods/portforward]
+            verbs: [create]
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+          name: ambient-reenroll-portforward
+      roleRef:
+          apiGroup: rbac.authorization.k8s.io
+          kind: Role
+          name: ambient-reenroll-portforward
+      subjects:
+          - kind: ServiceAccount
+            name: ambient-reenroll
+            namespace: istio-system
+    - apiVersion: v1
+      kind: ConfigMap
+      metadata:
+          name: ambient-reenroll
+      data:
+          ambient-reenroll.sh: |
+              {{- readFile "./ambient-reenroll.sh" | nindent 14 }}
+    - apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+          name: ambient-reenroll
+      spec:
+          schedule: "*/2 * * * *"
+          concurrencyPolicy: Forbid
+          successfulJobsHistoryLimit: 1
+          failedJobsHistoryLimit: 3
+          jobTemplate:
+              spec:
+                  backoffLimit: 0
+                  activeDeadlineSeconds: 100
+                  ttlSecondsAfterFinished: 600
+                  template:
+                      spec:
+                          serviceAccountName: ambient-reenroll
+                          restartPolicy: Never
+                          securityContext:
+                              runAsNonRoot: true
+                              runAsUser: 65534
+                              runAsGroup: 65534
+                              seccompProfile:
+                                  type: RuntimeDefault
+                          containers:
+                              - name: reenroll
+                                image: alpine/k8s:1.37.2 # kubectl + curl + jq; kubectl minor = cluster
+                                command: [/bin/sh, /script/ambient-reenroll.sh]
+                                env:
+                                    - name: MIN_AGE
+                                      value: "300"
+                                    - name: HOME
+                                      value: /tmp
+                                securityContext:
+                                    allowPrivilegeEscalation: false
+                                    readOnlyRootFilesystem: true
+                                    capabilities:
+                                        drop: [ALL]
+                                volumeMounts:
+                                    - name: script
+                                      mountPath: /script
+                                      readOnly: true
+                                    - name: tmp
+                                      mountPath: /tmp
+                                resources:
+                                    requests:
+                                        cpu: 10m
+                                        memory: 32Mi
+                                    limits:
+                                        memory: 128Mi
+                          volumes:
+                              - name: script
+                                configMap:
+                                    name: ambient-reenroll
+                              - name: tmp
+                                emptyDir: {}
