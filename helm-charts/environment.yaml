@@ -115,7 +115,6 @@ backup:
     namespaces: # namespaces whose objects and volumes are backed up daily
         - vault
         - keycloak
-        - dependency-track
     # PostgreSQL (CloudNativePG clusters): Barman Cloud plugin, daily base backup + continuous WAL archiving
     # (point-in-time recovery) to s3://<bucket>/<prefix>/<cluster>/, same bucket and R2 token as Velero (Vault
     # homelab/velero). Velero skips the pgdata volumes: a file copy of a running database is not consistent.

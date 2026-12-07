@@ -45,7 +45,7 @@ resources:
                     {{- with ($pg | get "serverSuffix" "") }}
                     serverName: dtrack-db{{ . }}
                     {{- end }}
-          # Velero backs up this namespace but not the database files (inconsistent while running)
+          # Not in the daily Velero backup; a manual one must still skip the database files (inconsistent while running)
           inheritedMetadata:
               annotations:
                   backup.velero.io/backup-volumes-excludes: pgdata

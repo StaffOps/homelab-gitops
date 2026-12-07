@@ -34,7 +34,7 @@ labels, Pod zone), DNS records (external-dns) and certificates (cert-manager).
 | Every secret (`secret/homelab/*`) | Velero backup of namespace `vault` (R2 `k8s01/`) + the **old** unseal key | 4 |
 | PostgreSQL: Keycloak (users, group memberships, master-realm clients), Dependency-Track (projects, API keys), Harbor (projects, users, policies), Argo Workflows (archive), DefectDojo, Grafana (users, preferences, service-account tokens) | CloudNativePG base backups + WAL in R2 (`cnpg/<cluster>/`), point in time | 1 + 5 |
 | Argo CD API tokens (accounts `mcp`, `argo-workflows`) | Regenerated: a new Argo CD signs with a new key | 6 |
-| Metrics, logs, traces, Harbor images, DefectDojo uploads | Not backed up (accepted) | — |
+| Metrics, logs, traces, Harbor images, DefectDojo uploads, Trivy cache of Dependency-Track | Not backed up (accepted) | — |
 
 What each backup contains: [backup.md](backup.md#what-is-backed-up-and-where).
 

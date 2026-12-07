@@ -155,9 +155,10 @@ flowchart LR
 - **Databases**: CloudNativePG runs `keycloak-db`, `dtrack-db`, `harbor-db`, `workflows-db`, `defectdojo-db`,
   `backstage-db` and `grafana-db`. Each one streams its *WAL* to R2 and takes a daily base backup, so it can be restored to any point
   in the last 30 days.
-- **Velero** backs up the namespaces `vault`, `keycloak` and `dependency-track` (objects and volumes, without the
+- **Velero** backs up the namespaces `vault` and `keycloak` (objects and volumes, without the
   database files).
-- **Not backed up, on purpose**: metrics, logs, traces, Harbor images, DefectDojo uploads.
+- **Not backed up, on purpose**: metrics, logs, traces, Harbor images, DefectDojo uploads, Dependency-Track volumes
+  (Trivy cache).
 - Restore and full rebuild: [runbooks/backup.md](runbooks/backup.md), [runbooks/disaster-recovery.md](runbooks/disaster-recovery.md).
 
 ## 7. Observability and alerts

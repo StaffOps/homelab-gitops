@@ -39,13 +39,15 @@ flowchart LR
 
 | What | Tool | Prefix in the bucket | Schedule / retention |
 |------|------|----------------------|----------------------|
-| Kubernetes objects of `backup.namespaces` (`vault`, `keycloak`, `dependency-track`): Cluster CRs, generated Secrets such as `keycloak-db-app`, PVCs; and every volume of those namespaces **except** PostgreSQL data (Vault storage, Dependency-Track data) | Velero (Schedule `velero-daily`) | `k8s01/` | 03:00 UTC, 30 days (`backup.ttl`) |
+| Kubernetes objects of `backup.namespaces` (`vault`, `keycloak`): Cluster CRs, generated Secrets such as `keycloak-db-app`, PVCs; and every volume of those namespaces **except** PostgreSQL data (Vault storage) | Velero (Schedule `velero-daily`) | `k8s01/` | 03:00 UTC, 30 days (`backup.ttl`) |
 | PostgreSQL `keycloak-db`, `dtrack-db`, `harbor-db`, `workflows-db`, `defectdojo-db`, `backstage-db`, `grafana-db`: base backup + continuous [WAL](../glossary.md) (point-in-time recovery) | CloudNativePG [Barman Cloud](../glossary.md) plugin | `cnpg/<cluster>/` | base 02:00 UTC + WAL every ≤ 5 min, 30 days |
 
 Not backed up, on purpose:
 
 - everything Argo CD recreates from git;
 - metrics, logs, traces and Alertmanager state (`monitoring`): not worth the cost;
+- Dependency-Track's volumes: the Trivy cache (about 2 GB a day in R2) is downloaded again. Its database is backed up and
+  its encryption key is in Vault;
 - Harbor's image storage: images can be pushed again. Harbor's database (projects, users, policies) is backed up.
 
 > **Note:** Velero skips the PostgreSQL `pgdata` volumes (Cluster `inheritedMetadata` annotation
