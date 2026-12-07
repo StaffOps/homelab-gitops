@@ -3,7 +3,11 @@
 # 1. list the entities from the Backstage catalog API (static token, subject techdocs-builder, catalog read only);
 # 2. group them by source repository (backstage.io/source-location) and docs directory (techdocs-ref dir:…);
 # 3. per owner, a GitHub App installation token downscoped to contents:read (gh-app-token in the image);
-# 4. shallow clone each repository once, techdocs-cli generate once per docs directory, publish once per entity.
+# 4. compare the branch head (git ls-remote) with the state object techdocs-build/state.tsv in the same bucket and skip
+#    every entity already published from that commit, docs directory and builder toolchain: publishing all of them
+#    every hour cost about 5 million R2 Class A operations a month (1 million are free);
+# 5. for the others, shallow clone each repository once, techdocs-cli generate once per docs directory, publish once
+#    per entity. To publish everything again, delete the state object.
 # A failing repository does not stop the others; the run ends Failed if any failed (shown in Argo Workflows).
 # Image: ghcr.io/staffops/backstage-platform-techdocs (StaffOps/backstage-platform, golden node:24 + mkdocs).
 # Secrets: Vault homelab/techdocs-builder (docs/runbooks/vault.md). R2 endpoint: Argo CD render env R2_ENDPOINT.
@@ -120,38 +124,76 @@
                               fi
                           done | sort -u > plan.tsv
                           echo "$(wc -l < plan.tsv) entities in $(cut -f1-3 plan.tsv | sort -u | wc -l) repositories"
-                          failed=0; built=0
-                          declare -A tokens
+                          failed=0; built=0; unchanged=0
+                          declare -A tokens published
+                          # S3 calls for the state object; the credentials go through a file descriptor, not the command line
+                          s3() { curl -sS --retry 3 --aws-sigv4 "aws:amz:$AWS_REGION:s3" \
+                              -K <(printf 'user = "%s:%s"\n' "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY") "$@"; }
+                          state_url="$R2_ENDPOINT/staffops-techdocs/techdocs-build/state.tsv"
+                          code=$(s3 -o state.tsv -w '%{http_code}' "$state_url")
+                          case "$code" in
+                              200) while IFS=$'\t' read -r entity fp; do published[$entity]=$fp; done < state.tsv ;;
+                              404) echo "no state object: publishing everything" ;;
+                              *) echo "FAILED: state object, HTTP $code"; exit 1 ;;
+                          esac
+                          save_state() {
+                              cut -f5 plan.tsv | sort -u | while read -r entity; do
+                                  [ -z "${published[$entity]:-}" ] || printf '%s\t%s\n' "$entity" "${published[$entity]}"
+                              done > state.new
+                              s3 -f -o /dev/null -T state.new "$state_url" || { echo "FAILED: saving the state object"; failed=$((failed+1)); }
+                          }
+                          # A new builder image (mkdocs, theme, plugins) renders differently: it is part of the fingerprint
+                          builder=$( { techdocs-cli --version; python3 -m pip freeze; } 2>/dev/null | sha256sum | cut -c1-12)
                           # GitHub sometimes resets connections in bursts: retry with backoff (10 s, 30 s, 60 s)
                           retry() { local d; for d in 0 10 30 60; do sleep "$d"; "$@" && return 0; done; return 1; }
-                          clone() { rm -rf src && git clone -q --depth 1 --branch "$3" \
-                              "https://x-access-token:${tokens[$1]}@github.com/$1/$2.git" src 2>clone.err; }
+                          remote() { echo "https://x-access-token:${tokens[$1]}@github.com/$1/$2.git"; }
+                          head_of() { git ls-remote --exit-code "$(remote "$1" "$2")" "refs/heads/$3" >head.txt 2>git.err; }
+                          clone() { rm -rf src && git clone -q --depth 1 --branch "$3" "$(remote "$1" "$2")" src 2>git.err; }
+                          git_failed() { echo "FAILED $1"; sed 's/x-access-token:[^@]*@/x-access-token:***@/' git.err; failed=$((failed+1)); }
                           for key in $(cut -f1-3 plan.tsv | sort -u | tr '\t' '|'); do
                               IFS='|' read -r owner repo branch <<< "$key"
                               if [ -z "${tokens[$owner]:-}" ]; then
                                   tokens[$owner]=$(retry gh-app-token "$owner") || {
                                       echo "FAILED $owner: installation token"; failed=$((failed+1)); continue; }
                               fi
-                              if ! retry clone "$owner" "$repo" "$branch"; then
-                                  echo "FAILED $owner/$repo@$branch: clone"; sed 's/x-access-token:[^@]*@/x-access-token:***@/' clone.err; failed=$((failed+1)); continue
+                              if ! retry head_of "$owner" "$repo" "$branch"; then
+                                  git_failed "$owner/$repo@$branch: ls-remote"; continue
                               fi
-                              for path in $(awk -F'\t' -v o="$owner" -v r="$repo" -v b="$branch" '$1==o && $2==r && $3==b {print $4}' plan.tsv | sort -u); do
+                              commit=$(cut -f1 head.txt)
+                              : > todo.tsv # path entity
+                              while IFS=$'\t' read -r o r b path entity; do
+                                  [ "$o|$r|$b" = "$key" ] || continue
+                                  if [ "${published[$entity]:-}" = "$commit:$builder:$path" ]; then
+                                      unchanged=$((unchanged+1))
+                                  else
+                                      printf '%s\t%s\n' "$path" "$entity" >> todo.tsv
+                                  fi
+                              done < plan.tsv
+                              [ -s todo.tsv ] || continue
+                              if ! retry clone "$owner" "$repo" "$branch"; then
+                                  git_failed "$owner/$repo@$branch: clone"; continue
+                              fi
+                              commit=$(git -C src rev-parse HEAD) # what is published, if the branch moved since ls-remote
+                              for path in $(cut -f1 todo.tsv | sort -u); do
                                   rm -rf site
                                   if ! techdocs-cli generate --no-docker --source-dir "src/$path" --output-dir site >gen.log 2>&1; then
                                       echo "FAILED $owner/$repo:$path: generate"; tail -20 gen.log; failed=$((failed+1)); continue
                                   fi
-                                  for entity in $(awk -F'\t' -v o="$owner" -v r="$repo" -v b="$branch" -v p="$path" '$1==o && $2==r && $3==b && $4==p {print $5}' plan.tsv); do
+                                  for entity in $(awk -F'\t' -v p="$path" '$1==p {print $2}' todo.tsv); do
                                       if techdocs-cli publish --publisher-type awsS3 --storage-name staffops-techdocs \
                                           --entity "$entity" --awsEndpoint "$R2_ENDPOINT" --awsS3ForcePathStyle \
                                           --directory site >pub.log 2>&1; then
                                           echo "OK $entity <- $owner/$repo:$path"; built=$((built+1))
+                                          published[$entity]="$commit:$builder:$path"
                                       else
                                           echo "FAILED $entity: publish"; tail -20 pub.log; failed=$((failed+1))
+                                          unset "published[$entity]"
                                       fi
                                   done
                               done
+                              save_state # per repository: a run stopped halfway keeps what it did
                           done
-                          echo "published $built, failed $failed"
+                          echo "published $built, unchanged $unchanged, failed $failed"
                           [ "$failed" -eq 0 ]
                     env:
                         - name: HOME
