@@ -66,6 +66,10 @@ resources:
                   activeDeadlineSeconds: 50
                   ttlSecondsAfterFinished: 300
                   template:
+                      metadata:
+                          labels:
+                              # The pod lives seconds: Velero lists it, then fails to copy its /tmp (PartiallyFailed)
+                              velero.io/exclude-from-backup: "true"
                       spec:
                           serviceAccountName: vault-autounseal
                           automountServiceAccountToken: false
