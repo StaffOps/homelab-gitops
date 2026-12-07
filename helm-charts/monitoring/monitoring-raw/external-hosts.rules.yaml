@@ -1,0 +1,116 @@
+# Inserted as-is (readFile, no tpl): write Prometheus templates plainly.
+# Hosts outside the clusters (ScrapeConfig external-hosts, cluster="external"). Their job is node-exporter, so the
+# node-exporter mixin alerts (disk space, memory, clock, textfile errors) already apply; these rules add what it lacks.
+# sv_fs00_* come from a textfile collector on sv-fs00, refreshed every 5 minutes.
+groups:
+    - name: external-hosts
+      rules:
+          - alert: ExternalHostDown
+            # sv-fs00 is a VM on sv-k00 and is scraped through it: only report the host when both are down
+            expr: |-
+                up{cluster="external", instance!="sv-fs00"} == 0
+                or
+                (up{cluster="external", instance="sv-fs00"} == 0 unless on (cluster) up{cluster="external", instance="sv-k00"} == 0)
+            for: 5m
+            labels:
+                severity: critical
+            annotations:
+                summary: "{{ $labels.instance }} does not answer over the VPN: the host, Tailscale or the exporter is down"
+          - alert: ExternalHostRebooted
+            expr: time() - node_boot_time_seconds{cluster="external"} < 1800
+            labels:
+                severity: warning
+            annotations:
+                summary: "{{ $labels.instance }} booted less than 30 minutes ago; if nobody restarted it, look for a kernel panic"
+          - alert: ExternalHostFilesystemReadOnly
+            expr: node_filesystem_readonly{cluster="external", mountpoint=~"/|/home|/mnt/.*"} == 1
+            for: 2m
+            labels:
+                severity: critical
+            annotations:
+                summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} is read-only, usually after disk errors"
+    - name: fileserver
+      rules:
+          - alert: FileserverDataSpaceLow
+            expr: |-
+                node_filesystem_avail_bytes{cluster="external", instance="sv-fs00", mountpoint=~"/mnt/data/.*"}
+                / node_filesystem_size_bytes{cluster="external", instance="sv-fs00", mountpoint=~"/mnt/data/.*"} < 0.15
+            for: 30m
+            labels:
+                severity: warning
+            annotations:
+                summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | humanizePercentage }} free"
+          - alert: FileserverDataSpaceCritical
+            expr: |-
+                node_filesystem_avail_bytes{cluster="external", instance="sv-fs00", mountpoint=~"/mnt/data/.*"}
+                / node_filesystem_size_bytes{cluster="external", instance="sv-fs00", mountpoint=~"/mnt/data/.*"} < 0.08
+            for: 10m
+            labels:
+                severity: critical
+            annotations:
+                summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} has only {{ $value | humanizePercentage }} free"
+          - alert: FileserverDiskIOErrors
+            expr: sv_fs00_kernel_io_errors_boot{device=~"vdb|vdc"} > 0
+            labels:
+                severity: critical
+            annotations:
+                summary: "{{ $value }} I/O errors on {{ $labels.device }} of {{ $labels.instance }} since boot (vdc = files2): copy the data off and replace the disk"
+          - alert: FileserverExt4Errors
+            # dm-2 (files) has 2 known bad inodes that add about 2 errors per Dropbox run (every 6 h); dm-3 (files2) has none
+            expr: |-
+                increase(sv_fs00_ext4_errors_total{device="dm-3"}[1h]) > 0
+                or
+                increase(sv_fs00_ext4_errors_total{device="dm-2"}[6h]) > 6
+            labels:
+                severity: critical
+            annotations:
+                summary: "New ext4 errors on {{ $labels.device }} of {{ $labels.instance }} (dm-2 = files, dm-3 = files2)"
+          - alert: FileserverDiskSlow
+            expr: |-
+                rate(node_disk_read_time_seconds_total{cluster="external", instance="sv-fs00", device="dm-3"}[5m])
+                / (rate(node_disk_reads_completed_total{cluster="external", instance="sv-fs00", device="dm-3"}[5m]) > 0) > 0.5
+            for: 15m
+            labels:
+                severity: warning
+            annotations:
+                summary: "Reads on files2 of {{ $labels.instance }} take {{ $value | humanizeDuration }} on average: the disk may be retrying bad sectors"
+          - alert: FileserverSambaDown
+            expr: sv_fs00_service_active{service="smb"} == 0
+            for: 5m
+            labels:
+                severity: critical
+            annotations:
+                summary: "Samba is not running on {{ $labels.instance }}: the shares are unavailable"
+          - alert: FileserverCronDown
+            expr: sv_fs00_service_active{service="crond"} == 0
+            for: 5m
+            labels:
+                severity: warning
+            annotations:
+                summary: "crond is not running on {{ $labels.instance }}: Dropbox sync and the extra metrics stop"
+          - alert: FileserverMetricsStale
+            expr: |-
+                time() - sv_fs00_textfile_last_run_timestamp_seconds > 900
+                or
+                (up{cluster="external", instance="sv-fs00"} == 1 unless on (instance) sv_fs00_textfile_last_run_timestamp_seconds)
+            for: 5m
+            labels:
+                severity: warning
+            annotations:
+                summary: "The extra metrics of {{ $labels.instance }} stopped updating: the other Fileserver alerts are blind"
+          - alert: FileserverDropboxSyncStale
+            expr: |-
+                time() - (sv_fs00_dropbox_sync_last_finish_timestamp_seconds > 0) > 48 * 3600
+            labels:
+                severity: warning
+            annotations:
+                summary: "No Dropbox sync finished on {{ $labels.instance }} in the last 48 hours"
+          - alert: FileserverDropboxSyncStuck
+            expr: |-
+                sv_fs00_dropbox_sync_running == 1
+                and
+                time() - sv_fs00_dropbox_sync_start_timestamp_seconds > 24 * 3600
+            labels:
+                severity: warning
+            annotations:
+                summary: "The Dropbox sync on {{ $labels.instance }} has been running for more than 24 hours"

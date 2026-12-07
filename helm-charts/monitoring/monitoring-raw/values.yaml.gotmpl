@@ -326,6 +326,29 @@ resources:
                       replacement: $1:9484
                     - targetLabel: job
                       replacement: tigera-operator
+    # Hosts outside the clusters, over the tailnet. sv-k00 (physical host) forwards 9101 to the node_exporter of its VM
+    # sv-fs00 (file server); its firewall admits only k8s01. job=node-exporter: the mixin dashboards and alerts apply.
+    # cluster=external replaces the k8s01 label of the default scrape class (applied before these relabelings).
+    - apiVersion: monitoring.coreos.com/v1alpha1
+      kind: ScrapeConfig
+      metadata:
+          name: external-hosts
+          namespace: monitoring
+      spec:
+          scrapeInterval: 60s
+          scrapeTimeout: 20s
+          staticConfigs:
+              - targets: ["100.64.157.69:9100"]
+                labels:
+                    instance: sv-k00
+              - targets: ["100.64.157.69:9101"]
+                labels:
+                    instance: sv-fs00
+          relabelings:
+              - targetLabel: job
+                replacement: node-exporter
+              - targetLabel: cluster
+                replacement: external
     # Grafana dashboards: one ConfigMap per JSON file under dashboards/<folder>/ (folder titles below). The
     # Grafana sidecar loads every ConfigMap labelled grafana_dashboard and files it under the folder named by the
     # grafana_folder annotation. JSON is inserted as-is (no tpl), so Grafana templates like legend formats stay.
@@ -370,3 +393,10 @@ resources:
           namespace: monitoring
       spec:
           {{- readFile "./grafana.rules.yaml" | nindent 10 }}
+    - apiVersion: monitoring.coreos.com/v1
+      kind: PrometheusRule
+      metadata:
+          name: external-hosts
+          namespace: monitoring
+      spec:
+          {{- readFile "./external-hosts.rules.yaml" | nindent 10 }}
