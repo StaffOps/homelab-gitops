@@ -135,7 +135,7 @@
               labels:
                   type: platform
               annotations:
-                  argocd.argoproj.io/manifest-generate-paths: .
+                  argocd.argoproj.io/manifest-generate-paths: '.;../environment.yaml'
           spec:
               project: platform
               source:
