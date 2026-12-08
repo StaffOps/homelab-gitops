@@ -2,6 +2,8 @@
 # Hosts outside the clusters (ScrapeConfig external-hosts, cluster="external"). Their job is node-exporter, so the
 # node-exporter mixin alerts (disk space, memory, clock, textfile errors) already apply; these rules add what it lacks.
 # sv_fs00_* come from a textfile collector on sv-fs00, refreshed every 5 minutes.
+# smart_*, libvirt_vm_* and svk00_* come from textfile collectors on sv-k00: VMs and kernel I/O errors every minute, the
+# rest every 5 minutes. Disks are identified by serial: the device letter can change at boot.
 groups:
     - name: external-hosts
       rules:
@@ -114,3 +116,92 @@ groups:
                 severity: warning
             annotations:
                 summary: "The Dropbox sync on {{ $labels.instance }} has been running for more than 24 hours"
+    - name: physical-host
+      rules:
+          - alert: PhysicalDiskBadSectors
+            expr: smart_attribute_raw{cluster="external", id=~"197|198"} > 0
+            labels:
+                severity: critical
+            annotations:
+                summary: "Disk {{ $labels.model }} ({{ $labels.serial }}) of {{ $labels.instance }} has {{ $value }} bad sectors ({{ $labels.name }}): copy the data off and replace it"
+          - alert: PhysicalDiskDegrading
+            expr: delta(smart_attribute_raw{cluster="external", id=~"5|197|198"}[24h]) > 0
+            labels:
+                severity: critical
+            annotations:
+                summary: "{{ $labels.name }} of disk {{ $labels.model }} ({{ $labels.serial }}) on {{ $labels.instance }} grew in the last 24 hours"
+          - alert: PhysicalDiskSmartFailed
+            # a failing disk can still report health_passed = 1, so the self-test counts too
+            expr: |-
+                smart_health_passed{cluster="external"} == 0
+                or
+                smart_last_selftest_passed{cluster="external"} == 0
+            labels:
+                severity: critical
+            annotations:
+                summary: "Disk {{ $labels.model }} ({{ $labels.serial }}) of {{ $labels.instance }} failed the SMART health check or its last self-test"
+          - alert: PhysicalDiskIOErrors
+            expr: increase(svk00_disk_io_errors_total[1h]) > 0
+            labels:
+                severity: critical
+            annotations:
+                summary: "New kernel I/O errors on disk {{ $labels.model }} ({{ $labels.serial }}) of {{ $labels.instance }} in the last hour"
+          - alert: PhysicalDiskHot
+            expr: smart_temperature_celsius{cluster="external"} > 55
+            for: 15m
+            labels:
+                severity: warning
+            annotations:
+                summary: "Disk {{ $labels.model }} ({{ $labels.serial }}) of {{ $labels.instance }} is at {{ $value }} °C"
+          - alert: VirtualMachineDown
+            expr: libvirt_vm_up{cluster="external"} == 0
+            for: 2m
+            labels:
+                severity: critical
+            annotations:
+                summary: "VM {{ $labels.vm }} on {{ $labels.instance }} is not running"
+          - alert: VirtualMachineDiskErrors
+            expr: libvirt_vm_block_errors{cluster="external"} > 0
+            labels:
+                severity: critical
+            annotations:
+                summary: "libvirt reports disk errors on VM {{ $labels.vm }} of {{ $labels.instance }}"
+          - alert: PhysicalHostKernelPanic
+            # no ECC, so there is no memory error metric: panics are the only sign of bad RAM
+            expr: time() - svk00_kernel_panic_ultimo_timestamp_seconds < 24 * 3600
+            labels:
+                severity: critical
+            annotations:
+                summary: "{{ $labels.instance }} had a kernel panic in the last 24 hours"
+          - alert: PhysicalHostBackupNotMounted
+            expr: svk00_backup_montado == 0
+            for: 10m
+            labels:
+                severity: warning
+            annotations:
+                summary: "The backup disk of {{ $labels.instance }} is not mounted"
+          - alert: PhysicalHostBackupStale
+            expr: time() - svk00_backup_ultimo_timestamp_seconds > 26 * 3600
+            labels:
+                severity: warning
+            annotations:
+                summary: "The last local backup of {{ $labels.origem }} on {{ $labels.instance }} is {{ $value | humanizeDuration }} old"
+          - alert: PhysicalHostMetricsStale
+            # node_exporter keeps serving the last textfile when a collector stops
+            expr: |-
+                time() - svk00_vms_coleta_timestamp_seconds > 300
+                or
+                time() - svk00_discos_coleta_timestamp_seconds > 1200
+                or
+                svk00_coletor_ok == 0
+                or
+                svk00_coletor_discos_ok == 0
+                or
+                (up{cluster="external", instance="sv-k00"} == 1 unless on (instance) svk00_vms_coleta_timestamp_seconds)
+                or
+                (up{cluster="external", instance="sv-k00"} == 1 unless on (instance) svk00_discos_coleta_timestamp_seconds)
+            for: 10m
+            labels:
+                severity: warning
+            annotations:
+                summary: "The disk, VM or backup metrics of {{ $labels.instance }} stopped updating: the alerts that use them are blind"

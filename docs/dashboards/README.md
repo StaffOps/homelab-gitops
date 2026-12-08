@@ -44,6 +44,7 @@ network of each one: *Node Exporter / Nodes*. "never" in the Dropbox panels mean
 | Dashboard | Kind | UID | File |
 |-----------|------|-----|------|
 | File server (sv-fs00) | curated | `hl-hosts-fileserver` | `hosts/fileserver.json` |
+| Physical server (sv-k00) | curated | `hl-hosts-sv-k00` | `hosts/sv-k00.json` |
 
 ## Networking & Ingress — [networking.md](networking.md)
 
