@@ -123,9 +123,9 @@ groups:
                 titulo: 'Monitoramento incompleto'
                 mensagem: 'Os dados do servidor de arquivos pararam de atualizar. Outros problemas podem não ser avisados.'
           - alert: FileserverJobLate
-            # dropbox_files runs at 01h, 07h and 13h; the others once a day. 0 = never succeeded (next alert)
+            # every job runs once a day; dropbox_files (13h) takes at most ~3h. 0 = never succeeded (next alert)
             expr: |-
-                time() - (sv_fs00_rotina_ultimo_ok_timestamp_seconds{rotina="dropbox_files"} > 0) > 16 * 3600
+                time() - (sv_fs00_rotina_ultimo_ok_timestamp_seconds{rotina="dropbox_files"} > 0) > 30 * 3600
                 or
                 time() - (sv_fs00_rotina_ultimo_ok_timestamp_seconds{rotina!="dropbox_files"} > 0) > 36 * 3600
             labels:
