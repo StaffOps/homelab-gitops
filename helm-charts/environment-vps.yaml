@@ -52,6 +52,8 @@ vault:
 alerting:
     openclaw:
         enabled: false
+    telegram:
+        enabled: false
 otel:
     gateway:
         external: true

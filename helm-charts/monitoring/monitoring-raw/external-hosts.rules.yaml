@@ -3,7 +3,7 @@
 # node-exporter mixin alerts (disk space, memory, clock, textfile errors) already apply; these rules add what it lacks.
 # sv_fs00_* come from a textfile collector on sv-fs00, refreshed every 5 minutes.
 # smart_*, libvirt_vm_* and svk00_* come from textfile collectors on sv-k00: VMs and kernel I/O errors every minute, the
-# rest every 5 minutes. Disks are identified by serial: the device letter can change at boot.
+# rest every 5 minutes. titulo and mensagem are the Telegram text (Alertmanager receiver telegram-external-hosts). Disks are identified by serial: the device letter can change at boot.
 groups:
     - name: external-hosts
       rules:
@@ -18,12 +18,16 @@ groups:
                 severity: critical
             annotations:
                 summary: "{{ $labels.instance }} does not answer over the VPN: the host, Tailscale or the exporter is down"
+                titulo: 'Servidor fora do ar'
+                mensagem: 'Não responde pela VPN há mais de 5 minutos. Verifique se está ligado e com internet.'
           - alert: ExternalHostRebooted
             expr: time() - node_boot_time_seconds{cluster="external"} < 1800
             labels:
                 severity: warning
             annotations:
                 summary: "{{ $labels.instance }} booted less than 30 minutes ago; if nobody restarted it, look for a kernel panic"
+                titulo: 'Servidor reiniciou'
+                mensagem: 'Ligou há menos de 30 minutos. Se ninguém reiniciou, pode ter travado.'
           - alert: ExternalHostFilesystemReadOnly
             expr: node_filesystem_readonly{cluster="external", mountpoint=~"/|/home|/mnt/.*"} == 1
             for: 2m
@@ -31,6 +35,8 @@ groups:
                 severity: critical
             annotations:
                 summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} is read-only, usually after disk errors"
+                titulo: 'Disco só para leitura'
+                mensagem: '{{ $labels.mountpoint }} não aceita gravação. Costuma acontecer depois de erros no disco.'
     - name: fileserver
       rules:
           - alert: FileserverDataSpaceLow
@@ -42,6 +48,8 @@ groups:
                 severity: warning
             annotations:
                 summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | humanizePercentage }} free"
+                titulo: 'Pouco espaço livre'
+                mensagem: '{{ $labels.mountpoint }} tem {{ $value | humanizePercentage }} livre.'
           - alert: FileserverDataSpaceCritical
             expr: |-
                 node_filesystem_avail_bytes{cluster="external", instance="sv-fs00", mountpoint=~"/mnt/data/.*"}
@@ -51,12 +59,16 @@ groups:
                 severity: critical
             annotations:
                 summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} has only {{ $value | humanizePercentage }} free"
+                titulo: 'Espaço quase no fim'
+                mensagem: '{{ $labels.mountpoint }} tem só {{ $value | humanizePercentage }} livre. Libere espaço logo.'
           - alert: FileserverDiskIOErrors
             expr: sv_fs00_kernel_io_errors_boot{device=~"vdb|vdc"} > 0
             labels:
                 severity: critical
             annotations:
                 summary: "{{ $value }} I/O errors on {{ $labels.device }} of {{ $labels.instance }} since boot (vdc = files2): copy the data off and replace the disk"
+                titulo: 'Erros de leitura ou gravação em {{ if eq $labels.device "vdc" "dm-3" }}files2{{ else }}files{{ end }}'
+                mensagem: '{{ $value }} erros desde que o servidor ligou. Copie os dados de {{ if eq $labels.device "vdc" "dm-3" }}files2{{ else }}files{{ end }} para outro disco.'
           - alert: FileserverExt4Errors
             # dm-2 (files) has 2 known bad inodes that add about 2 errors per Dropbox run (every 6 h); dm-3 (files2) has none
             expr: |-
@@ -67,6 +79,8 @@ groups:
                 severity: critical
             annotations:
                 summary: "New ext4 errors on {{ $labels.device }} of {{ $labels.instance }} (dm-2 = files, dm-3 = files2)"
+                titulo: 'Erros no sistema de arquivos de {{ if eq $labels.device "vdc" "dm-3" }}files2{{ else }}files{{ end }}'
+                mensagem: 'Apareceram mais erros do que o normal. Pode haver arquivos danificados.'
           - alert: FileserverDiskSlow
             expr: |-
                 rate(node_disk_read_time_seconds_total{cluster="external", instance="sv-fs00", device="dm-3"}[5m])
@@ -76,6 +90,8 @@ groups:
                 severity: warning
             annotations:
                 summary: "Reads on files2 of {{ $labels.instance }} take {{ $value | humanizeDuration }} on average: the disk may be retrying bad sectors"
+                titulo: 'Disco do files2 muito lento'
+                mensagem: 'Cada leitura leva em média {{ $value | humanizeDuration }}. O disco pode estar falhando.'
           - alert: FileserverSambaDown
             expr: sv_fs00_service_active{service="smb"} == 0
             for: 5m
@@ -83,6 +99,8 @@ groups:
                 severity: critical
             annotations:
                 summary: "Samba is not running on {{ $labels.instance }}: the shares are unavailable"
+                titulo: 'Pastas compartilhadas fora do ar'
+                mensagem: 'O Samba parou. Ninguém consegue abrir as pastas do servidor.'
           - alert: FileserverCronDown
             expr: sv_fs00_service_active{service="crond"} == 0
             for: 5m
@@ -90,6 +108,8 @@ groups:
                 severity: warning
             annotations:
                 summary: "crond is not running on {{ $labels.instance }}: Dropbox sync and the extra metrics stop"
+                titulo: 'Tarefas agendadas paradas'
+                mensagem: 'O crond parou. A sincronização com o Dropbox não vai rodar.'
           - alert: FileserverMetricsStale
             expr: |-
                 time() - sv_fs00_textfile_last_run_timestamp_seconds > 900
@@ -100,6 +120,8 @@ groups:
                 severity: warning
             annotations:
                 summary: "The extra metrics of {{ $labels.instance }} stopped updating: the other Fileserver alerts are blind"
+                titulo: 'Monitoramento incompleto'
+                mensagem: 'Os dados do servidor de arquivos pararam de atualizar. Outros problemas podem não ser avisados.'
           - alert: FileserverDropboxSyncStale
             expr: |-
                 time() - (sv_fs00_dropbox_sync_last_finish_timestamp_seconds > 0) > 48 * 3600
@@ -107,6 +129,8 @@ groups:
                 severity: warning
             annotations:
                 summary: "No Dropbox sync finished on {{ $labels.instance }} in the last 48 hours"
+                titulo: 'Dropbox sem sincronizar'
+                mensagem: 'Nenhuma sincronização terminou nas últimas 48 horas.'
           - alert: FileserverDropboxSyncStuck
             expr: |-
                 sv_fs00_dropbox_sync_running == 1
@@ -116,20 +140,26 @@ groups:
                 severity: warning
             annotations:
                 summary: "The Dropbox sync on {{ $labels.instance }} has been running for more than 24 hours"
+                titulo: 'Sincronização do Dropbox travada'
+                mensagem: 'Está rodando há mais de 24 horas.'
     - name: physical-host
       rules:
           - alert: PhysicalDiskBadSectors
-            expr: smart_attribute_raw{cluster="external", id=~"197|198"} > 0
+            expr: max by (cluster, instance, serial, model) (smart_attribute_raw{cluster="external", id=~"197|198"}) > 0
             labels:
                 severity: critical
             annotations:
-                summary: "Disk {{ $labels.model }} ({{ $labels.serial }}) of {{ $labels.instance }} has {{ $value }} bad sectors ({{ $labels.name }}): copy the data off and replace it"
+                summary: "Disk {{ $labels.model }} ({{ $labels.serial }}) of {{ $labels.instance }} has {{ $value }} bad sectors (pending or uncorrectable): copy the data off and replace it"
+                titulo: 'Disco com defeito'
+                mensagem: '{{ $value }} setores ruins ({{ with query (printf "smart_device_info{serial=%q}" $labels.serial) }}{{ (first .).Labels.mounts }}, {{ end }}{{ $labels.model }}, série {{ $labels.serial }}). Copie os dados e troque o disco.'
           - alert: PhysicalDiskDegrading
-            expr: delta(smart_attribute_raw{cluster="external", id=~"5|197|198"}[24h]) > 0
+            expr: max by (cluster, instance, serial, model) (delta(smart_attribute_raw{cluster="external", id=~"5|197|198"}[24h])) > 0
             labels:
                 severity: critical
             annotations:
-                summary: "{{ $labels.name }} of disk {{ $labels.model }} ({{ $labels.serial }}) on {{ $labels.instance }} grew in the last 24 hours"
+                summary: "Bad or reallocated sectors of disk {{ $labels.model }} ({{ $labels.serial }}) on {{ $labels.instance }} grew in the last 24 hours"
+                titulo: 'Disco piorando'
+                mensagem: 'Os setores ruins aumentaram nas últimas 24 horas ({{ with query (printf "smart_device_info{serial=%q}" $labels.serial) }}{{ (first .).Labels.mounts }}, {{ end }}{{ $labels.model }}, série {{ $labels.serial }}). Copie os dados o quanto antes.'
           - alert: PhysicalDiskSmartFailed
             # a failing disk can still report health_passed = 1, so the self-test counts too
             expr: |-
@@ -140,12 +170,16 @@ groups:
                 severity: critical
             annotations:
                 summary: "Disk {{ $labels.model }} ({{ $labels.serial }}) of {{ $labels.instance }} failed the SMART health check or its last self-test"
+                titulo: 'Disco reprovado no teste'
+                mensagem: 'Falhou no teste de saúde SMART ({{ with query (printf "smart_device_info{serial=%q}" $labels.serial) }}{{ (first .).Labels.mounts }}, {{ end }}{{ $labels.model }}, série {{ $labels.serial }}).'
           - alert: PhysicalDiskIOErrors
             expr: increase(svk00_disk_io_errors_total[1h]) > 0
             labels:
                 severity: critical
             annotations:
                 summary: "New kernel I/O errors on disk {{ $labels.model }} ({{ $labels.serial }}) of {{ $labels.instance }} in the last hour"
+                titulo: 'Novos erros no disco'
+                mensagem: 'Houve erros de leitura ou gravação na última hora ({{ with query (printf "smart_device_info{serial=%q}" $labels.serial) }}{{ (first .).Labels.mounts }}, {{ end }}{{ $labels.model }}, série {{ $labels.serial }}).'
           - alert: PhysicalDiskHot
             expr: smart_temperature_celsius{cluster="external"} > 55
             for: 15m
@@ -153,6 +187,8 @@ groups:
                 severity: warning
             annotations:
                 summary: "Disk {{ $labels.model }} ({{ $labels.serial }}) of {{ $labels.instance }} is at {{ $value }} °C"
+                titulo: 'Disco quente'
+                mensagem: 'Está a {{ $value }} °C ({{ with query (printf "smart_device_info{serial=%q}" $labels.serial) }}{{ (first .).Labels.mounts }}, {{ end }}{{ $labels.model }}, série {{ $labels.serial }}). Verifique a ventilação.'
           - alert: VirtualMachineDown
             expr: libvirt_vm_up{cluster="external"} == 0
             for: 2m
@@ -160,12 +196,16 @@ groups:
                 severity: critical
             annotations:
                 summary: "VM {{ $labels.vm }} on {{ $labels.instance }} is not running"
+                titulo: 'Máquina virtual {{ $labels.vm }} parada'
+                mensagem: 'Não está rodando há mais de 2 minutos.'
           - alert: VirtualMachineDiskErrors
             expr: libvirt_vm_block_errors{cluster="external"} > 0
             labels:
                 severity: critical
             annotations:
                 summary: "libvirt reports disk errors on VM {{ $labels.vm }} of {{ $labels.instance }}"
+                titulo: 'Erro de disco na máquina virtual {{ $labels.vm }}'
+                mensagem: 'Verifique o disco físico e o espaço livre no servidor.'
           - alert: PhysicalHostKernelPanic
             # no ECC, so there is no memory error metric: panics are the only sign of bad RAM
             expr: time() - svk00_kernel_panic_ultimo_timestamp_seconds < 24 * 3600
@@ -173,6 +213,8 @@ groups:
                 severity: critical
             annotations:
                 summary: "{{ $labels.instance }} had a kernel panic in the last 24 hours"
+                titulo: 'O servidor travou'
+                mensagem: 'Houve um kernel panic nas últimas 24 horas. A causa pode ser memória com defeito.'
           - alert: PhysicalHostBackupNotMounted
             expr: svk00_backup_montado == 0
             for: 10m
@@ -180,12 +222,16 @@ groups:
                 severity: warning
             annotations:
                 summary: "The backup disk of {{ $labels.instance }} is not mounted"
+                titulo: 'Disco de backup desconectado'
+                mensagem: 'O disco de backup não está montado. O backup local não vai funcionar.'
           - alert: PhysicalHostBackupStale
             expr: time() - svk00_backup_ultimo_timestamp_seconds > 26 * 3600
             labels:
                 severity: warning
             annotations:
                 summary: "The last local backup of {{ $labels.origem }} on {{ $labels.instance }} is {{ $value | humanizeDuration }} old"
+                titulo: 'Backup de {{ $labels.origem }} atrasado'
+                mensagem: 'O último backup local foi há {{ $value | humanizeDuration }}.'
           - alert: PhysicalHostMetricsStale
             # node_exporter keeps serving the last textfile when a collector stops
             expr: |-
@@ -205,3 +251,5 @@ groups:
                 severity: warning
             annotations:
                 summary: "The disk, VM or backup metrics of {{ $labels.instance }} stopped updating: the alerts that use them are blind"
+                titulo: 'Monitoramento incompleto'
+                mensagem: 'Os dados de discos, máquinas virtuais ou backup pararam de atualizar. Outros problemas podem não ser avisados.'

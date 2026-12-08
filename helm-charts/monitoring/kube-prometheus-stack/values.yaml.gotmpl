@@ -155,6 +155,7 @@ alertmanager:
                       - instance =~ "sv-k00|sv-fs00"
                       - severity =~ "warning|critical"
                   group_by: [instance]
+                  group_wait: 1m
                   repeat_interval: 24h
                 {{- end }}
         receivers:
@@ -177,15 +178,20 @@ alertmanager:
                     chat_id_file: /etc/alertmanager/secrets/alertmanager-telegram/chat-id
                     send_resolved: true
                     parse_mode: HTML
-                    # {{`{{ }}`}} of the message belong to Alertmanager, so helmfile gets them in backquotes
+                    message_thread_id: {{ .Values.alerting.telegram.topicId }}
+                    # In Portuguese: annotations titulo and mensagem of external-hosts.rules.yaml; other rules (node-exporter
+                    # mixin) fall back to their name and summary. Alertmanager's own braces are in backquotes for helmfile.
                     message: |-
-                        [Prometheus]
-                        {{`{{ range .Alerts.Firing }}{{ if eq .Labels.severity "critical" }}🔴{{ else }}🟠{{ end }} <b>{{ .Labels.instance }}</b>: {{ .Labels.alertname }}
-                        {{ or .Annotations.summary .Annotations.description }}
-
-                        {{ end }}{{ range .Alerts.Resolved }}✅ <b>{{ .Labels.instance }}</b>: {{ .Labels.alertname }} resolved
-
+                        {{`{{ $fs := eq .CommonLabels.instance "sv-fs00" -}}
+                        {{ if .Alerts.Firing }}🚨{{ else }}✅{{ end }} <b>{{ if $fs }}Servidor de arquivos{{ else }}Servidor físico{{ end }}</b> ({{ .CommonLabels.instance }})
+                        {{ range .Alerts.Firing }}
+                        {{ if eq .Labels.severity "critical" }}🔴{{ else }}🟠{{ end }} <b>{{ or .Annotations.titulo .Labels.alertname }}</b>
+                        {{ or .Annotations.mensagem .Annotations.summary .Annotations.description }}
+                        <i>Desde {{ .StartsAt | tz "America/Sao_Paulo" | date "02/01 15:04" }}</i>
+                        {{ end }}{{ range .Alerts.Resolved }}
+                        ✅ <b>Resolvido:</b> {{ or .Annotations.titulo .Labels.alertname }}
                         {{ end }}`}}
+                        📊 {{`{{ if $fs }}`}}<a href="https://grafana.{{ .Values.domain }}/d/hl-hosts-fileserver">Abrir o painel</a>{{`{{ else }}`}}<a href="https://grafana.{{ .Values.domain }}/d/hl-hosts-sv-k00">Abrir o painel</a>{{`{{ end }}`}}
             {{- end }}
     {{- end }}
     alertmanagerSpec:

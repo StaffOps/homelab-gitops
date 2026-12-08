@@ -95,6 +95,7 @@ alerting:
         enabled: false
     telegram:
         enabled: true
+        topicId: 7932 # topic ALERT of the group
 otel:
     gateway:
         external: false
