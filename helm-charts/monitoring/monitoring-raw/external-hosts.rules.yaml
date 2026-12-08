@@ -1,7 +1,7 @@
 # Inserted as-is (readFile, no tpl): write Prometheus templates plainly.
 # Hosts outside the clusters (ScrapeConfig external-hosts, cluster="external"). Their job is node-exporter, so the
 # node-exporter mixin alerts (disk space, memory, clock, textfile errors) already apply; these rules add what it lacks.
-# sv_fs00_* come from a textfile collector on sv-fs00, refreshed every 5 minutes.
+# sv_fs00_* come from a textfile collector on sv-fs00, refreshed every minute (Dropbox quota: 30 minutes).
 # smart_*, libvirt_vm_* and svk00_* come from textfile collectors on sv-k00: VMs and kernel I/O errors every minute, the
 # rest every 5 minutes. titulo and mensagem are the Telegram text (Alertmanager receiver telegram-external-hosts). Disks are identified by serial: the device letter can change at boot.
 groups:
@@ -122,26 +122,71 @@ groups:
                 summary: "The extra metrics of {{ $labels.instance }} stopped updating: the other Fileserver alerts are blind"
                 titulo: 'Monitoramento incompleto'
                 mensagem: 'Os dados do servidor de arquivos pararam de atualizar. Outros problemas podem não ser avisados.'
-          - alert: FileserverDropboxSyncStale
+          - alert: FileserverJobLate
+            # dropbox_files runs at 01h, 07h and 13h; the others once a day. 0 = never succeeded (next alert)
             expr: |-
-                time() - (sv_fs00_dropbox_sync_last_finish_timestamp_seconds > 0) > 48 * 3600
+                time() - (sv_fs00_rotina_ultimo_ok_timestamp_seconds{rotina="dropbox_files"} > 0) > 16 * 3600
+                or
+                time() - (sv_fs00_rotina_ultimo_ok_timestamp_seconds{rotina!="dropbox_files"} > 0) > 36 * 3600
             labels:
                 severity: warning
             annotations:
-                summary: "No Dropbox sync finished on {{ $labels.instance }} in the last 48 hours"
-                titulo: 'Dropbox sem sincronizar'
-                mensagem: 'Nenhuma sincronização terminou nas últimas 48 horas.'
-          - alert: FileserverDropboxSyncStuck
+                summary: "Job {{ $labels.rotina }} of {{ $labels.instance }} last succeeded {{ $value | humanizeDuration }} ago"
+                titulo: 'Rotina {{ $labels.rotina }} atrasada'
+                mensagem: 'O último sucesso foi há {{ $value | humanizeDuration }}.'
+          - alert: FileserverJobNeverSucceeded
+            # the backup_* jobs start on 2026-12-13 19:00 (Brasília)
             expr: |-
-                sv_fs00_dropbox_sync_running == 1
-                and
-                time() - sv_fs00_dropbox_sync_start_timestamp_seconds > 24 * 3600
+                sv_fs00_rotina_ultimo_ok_timestamp_seconds{rotina=~"dropbox_.*"} == 0
+                or
+                (sv_fs00_rotina_ultimo_ok_timestamp_seconds{rotina=~"backup_.*"} == 0 and on () vector(time()) > 1797199200)
+            for: 36h
             labels:
                 severity: warning
             annotations:
-                summary: "The Dropbox sync on {{ $labels.instance }} has been running for more than 24 hours"
-                titulo: 'Sincronização do Dropbox travada'
-                mensagem: 'Está rodando há mais de 24 horas.'
+                summary: "Job {{ $labels.rotina }} of {{ $labels.instance }} has never succeeded"
+                titulo: 'Rotina {{ $labels.rotina }} nunca terminou com sucesso'
+                mensagem: 'Já deveria ter terminado pelo menos uma vez. Não conte com essa cópia.'
+          - alert: FileserverJobStuck
+            # dropbox_files2 runs all night and stops by itself at 08:00
+            expr: |-
+                (time() - sv_fs00_rotina_rodada_inicio_timestamp_seconds{rotina="dropbox_files"} > 5 * 3600
+                or
+                time() - sv_fs00_rotina_rodada_inicio_timestamp_seconds{rotina="dropbox_files2"} > 14 * 3600
+                or
+                time() - sv_fs00_rotina_rodada_inicio_timestamp_seconds{rotina=~"backup_.*"} > 10 * 3600)
+                and on (instance, rotina) sv_fs00_rotina_rodando == 1
+            labels:
+                severity: warning
+            annotations:
+                summary: "Job {{ $labels.rotina }} of {{ $labels.instance }} has been running for {{ $value | humanizeDuration }}"
+                titulo: 'Rotina {{ $labels.rotina }} pode estar travada'
+                mensagem: 'Está rodando há {{ $value | humanizeDuration }}, mais do que o normal.'
+          - alert: FileserverJobFailedFiles
+            expr: sv_fs00_rotina_falhas > 0
+            for: 1h
+            labels:
+                severity: warning
+            annotations:
+                summary: "{{ $value }} files failed in job {{ $labels.rotina }} of {{ $labels.instance }}"
+                titulo: 'Arquivos com falha na rotina {{ $labels.rotina }}'
+                mensagem: '{{ $value }} arquivos não foram copiados.'
+          - alert: FileserverDropboxSpaceLow
+            expr: sv_fs00_dropbox_livre_bytes < 150e9
+            labels:
+                severity: warning
+            annotations:
+                summary: "Dropbox has {{ $value | humanize }}B free"
+                titulo: 'Dropbox com pouco espaço'
+                mensagem: 'Restam {{ $value | humanize }}B livres.'
+          - alert: FileserverDropboxSpaceCritical
+            expr: sv_fs00_dropbox_livre_bytes < 50e9
+            labels:
+                severity: critical
+            annotations:
+                summary: "Dropbox has only {{ $value | humanize }}B free: uploads will soon fail"
+                titulo: 'Dropbox quase cheio'
+                mensagem: 'Restam só {{ $value | humanize }}B livres. Os envios vão parar quando acabar.'
     - name: physical-host
       rules:
           - alert: PhysicalDiskBadSectors
