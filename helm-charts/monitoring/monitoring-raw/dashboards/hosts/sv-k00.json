@@ -94,7 +94,7 @@
       "title": "How to read this dashboard",
       "options": {
         "mode": "markdown",
-        "content": "**sv-k00** is the physical server that runs the VMs **sv-fw00** and **sv-fs00** (file server).\n\n- **Disks** are identified by serial number, because the device letter can change at boot. Look at pending and uncorrectable sectors, the self-test and I/O errors: the SMART health flag can stay *OK* on a failing disk.\n- **Local backup**: age of the last recorded copy of each share.\n- **Panics**: the server has no ECC memory, so there is no memory error metric; kernel panics are the only sign of bad RAM.\n- Metrics come from scripts on the server (VMs every minute, disks every 5 minutes). If *Age of metrics* is red, everything else here may be old.\n- Alertmanager sends no notification for these alerts: the table below is where they are seen."
+        "content": "**sv-k00** is the physical server that runs the VMs **sv-fw00** and **sv-fs00** (file server).\n\n- **Disks** are identified by serial number, because the device letter can change at boot. Look at pending and uncorrectable sectors, the self-test and I/O errors: the SMART health flag can stay *OK* on a failing disk.\n- **Local backup**: age of the last recorded copy of each share.\n- **Panics**: the server has no ECC memory, so there is no memory error metric; kernel panics are the only sign of bad RAM.\n- Metrics come from scripts on the server (VMs every minute, disks every 5 minutes). If *Age of metrics* is red, everything else here may be old.\n- Warning and critical alerts also go to a Telegram group."
       },
       "id": 1,
       "gridPos": {
@@ -112,7 +112,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Firing and pending alerts of sv-k00. Empty = healthy. Alertmanager sends no notification for them: this table is where they are seen. Rules: helm-charts/monitoring/monitoring-raw/external-hosts.rules.yaml and the node-exporter mixin.",
+      "description": "Firing and pending alerts of sv-k00. Empty = healthy. Warning and critical ones also go to a Telegram group. Rules: helm-charts/monitoring/monitoring-raw/external-hosts.rules.yaml and the node-exporter mixin.",
       "gridPos": {
         "x": 0,
         "y": 7,

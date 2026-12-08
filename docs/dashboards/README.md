@@ -21,7 +21,8 @@ are expected to be empty, gaps — are in the group files linked below.
 
 ## Where alerts are seen
 
-Alertmanager routes everything to the `null` receiver on purpose (no notifications while the lab is built). Alerts
+Alertmanager notifies only about the external hosts sv-k00 and sv-fs00 (warning and critical, to a Telegram group:
+`alerting.telegram` in `environment.yaml`). Everything else goes to the `null` receiver on purpose. All alerts
 still evaluate in Prometheus and are seen in Grafana: the *Active alerts for this service* table of each service
 dashboard, and **Observability → Alerts overview** (`hl-observability-alerts`) for the whole lab: counts by severity,
 every active alert with how long it has been active (`time() - ALERTS_FOR_STATE`), history by severity/namespace, an

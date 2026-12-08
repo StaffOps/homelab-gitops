@@ -185,8 +185,8 @@ flowchart LR
 - **Dashboards**: every service has a dashboard with a "How to read this dashboard" panel, an "Active alerts for
   this service" table and a description on every panel. Folders: Kubernetes, Networking & Ingress, Security &
   Identity, Observability, GitOps & Platform, Databases, AI & GPU. Catalog: [dashboards/README.md](dashboards/README.md).
-- **Alerts**: rules come from upstream mixins and project docs, each with its source. Alertmanager has no receiver
-  **on purpose** (no notifications while the lab is being built). See them in Grafana → Observability → **Alerts
+- **Alerts**: rules come from upstream mixins and project docs, each with its source. Alertmanager notifies
+  only about the external hosts sv-k00 and sv-fs00 (Telegram); the rest has no receiver **on purpose**. See them in Grafana → Observability → **Alerts
   overview**, or at the top of each service dashboard.
 
 ## 8. Automation: Workflows, Events, Rollouts

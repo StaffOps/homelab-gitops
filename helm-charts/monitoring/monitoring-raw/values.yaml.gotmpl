@@ -20,6 +20,27 @@ resources:
                     key: {{ .Values.vault.prefix }}/apps/openclaw/openclaw
                     property: OPENCLAW_HOOKS_TOKEN
     {{- end }}
+    {{- if .Values.alerting.telegram.enabled }}
+    # Telegram bot and group for the sv-k00/sv-fs00 alerts (alerting.telegram in environment.yaml)
+    - apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      metadata:
+          name: alertmanager-telegram
+      spec:
+          refreshInterval: 1h
+          secretStoreRef:
+              kind: ClusterSecretStore
+              name: vault
+          target:
+              name: alertmanager-telegram
+          data:
+              {{- range list "bot-token" "chat-id" }}
+              - secretKey: {{ . }}
+                remoteRef:
+                    key: {{ $.Values.vault.prefix }}/alertmanager-telegram
+                    property: {{ . }}
+              {{- end }}
+    {{- end }}
     # Grafana admin credentials (Vault homelab/grafana: admin-user, admin-password)
     - apiVersion: external-secrets.io/v1
       kind: ExternalSecret

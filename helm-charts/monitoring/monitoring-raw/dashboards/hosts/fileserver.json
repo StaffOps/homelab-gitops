@@ -112,7 +112,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Firing and pending alerts of sv-fs00 and its host sv-k00. Empty = healthy. Alertmanager sends no notification for them: this table is where they are seen. Rules: helm-charts/monitoring/monitoring-raw/external-hosts.rules.yaml and the node-exporter mixin.",
+      "description": "Firing and pending alerts of sv-fs00 and its host sv-k00. Empty = healthy. Warning and critical ones also go to a Telegram group. Rules: helm-charts/monitoring/monitoring-raw/external-hosts.rules.yaml and the node-exporter mixin.",
       "gridPos": {
         "x": 0,
         "y": 10,

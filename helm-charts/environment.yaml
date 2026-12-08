@@ -89,9 +89,12 @@ externalDns:
 # https://claw.<domain>/hooks/alertmanager with the hooks bearer token (Vault homelab/apps/openclaw/openclaw
 # OPENCLAW_HOOKS_TOKEN). Off: no route, no Secret. Turning it on also needs openclaw-raw hooksIngress: true in
 # homelab-gitops-apps (the /hooks/alertmanager path without Authelia).
+# Telegram: only the alerts of the external hosts sv-k00 and sv-fs00 (bot token and group ID: Vault homelab/alertmanager-telegram).
 alerting:
     openclaw:
         enabled: false
+    telegram:
+        enabled: true
 otel:
     gateway:
         external: false

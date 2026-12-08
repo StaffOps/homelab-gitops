@@ -124,8 +124,10 @@ prometheus:
                             # retentionSize so the request tells the truth
                             storage: 60Gi
 alertmanager:
-    {{- if .Values.alerting.openclaw.enabled }}
-    # alerting.openclaw (environment.yaml): VPS alerts to OpenClaw. Lists replace the chart's, so its default route
+    {{- $openclaw := .Values.alerting.openclaw.enabled }}
+    {{- $telegram := .Values.alerting.telegram.enabled }}
+    {{- if or $openclaw $telegram }}
+    # alerting.* (environment.yaml): VPS alerts to OpenClaw, sv-k00/sv-fs00 alerts to Telegram. Lists replace the chart's, so its default route
     # (receiver null, Watchdog → null) is restated; the chart's inhibit_rules and templates stay.
     config:
         route:
@@ -138,14 +140,26 @@ alertmanager:
                 - receiver: "null"
                   matchers:
                       - alertname = "Watchdog"
+                {{- if $openclaw }}
                 - receiver: openclaw
                   matchers:
                       - cluster = "vps"
                       - severity =~ "warning|critical"
                   group_by: [alertname, namespace]
                   repeat_interval: 24h
+                {{- end }}
+                {{- if $telegram }}
+                - receiver: telegram-external-hosts
+                  matchers:
+                      - cluster = "external"
+                      - instance =~ "sv-k00|sv-fs00"
+                      - severity =~ "warning|critical"
+                  group_by: [instance]
+                  repeat_interval: 24h
+                {{- end }}
         receivers:
             - name: "null"
+            {{- if $openclaw }}
             - name: openclaw
               webhook_configs:
                   - url: https://claw.{{ .Values.domain }}/hooks/alertmanager
@@ -155,11 +169,35 @@ alertmanager:
                         authorization:
                             type: Bearer
                             credentials_file: /etc/alertmanager/secrets/alertmanager-openclaw-hook/token
+            {{- end }}
+            {{- if $telegram }}
+            - name: telegram-external-hosts
+              telegram_configs:
+                  - bot_token_file: /etc/alertmanager/secrets/alertmanager-telegram/bot-token
+                    chat_id_file: /etc/alertmanager/secrets/alertmanager-telegram/chat-id
+                    send_resolved: true
+                    parse_mode: HTML
+                    # {{`{{ }}`}} of the message belong to Alertmanager, so helmfile gets them in backquotes
+                    message: |-
+                        [Prometheus]
+                        {{`{{ range .Alerts.Firing }}{{ if eq .Labels.severity "critical" }}🔴{{ else }}🟠{{ end }} <b>{{ .Labels.instance }}</b>: {{ .Labels.alertname }}
+                        {{ or .Annotations.summary .Annotations.description }}
+
+                        {{ end }}{{ range .Alerts.Resolved }}✅ <b>{{ .Labels.instance }}</b>: {{ .Labels.alertname }} resolved
+
+                        {{ end }}`}}
+            {{- end }}
     {{- end }}
     alertmanagerSpec:
         externalUrl: https://alertmanager.{{ .Values.domain }}
-        {{- if .Values.alerting.openclaw.enabled }}
-        secrets: [alertmanager-openclaw-hook] # /etc/alertmanager/secrets/alertmanager-openclaw-hook/token
+        {{- if or $openclaw $telegram }}
+        secrets: # mounted at /etc/alertmanager/secrets/<name>/<key>
+            {{- if $openclaw }}
+            - alertmanager-openclaw-hook
+            {{- end }}
+            {{- if $telegram }}
+            - alertmanager-telegram
+            {{- end }}
         {{- end }}
         resources:
             requests:
