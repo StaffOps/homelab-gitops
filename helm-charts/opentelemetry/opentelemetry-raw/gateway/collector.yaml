@@ -102,8 +102,8 @@
                           buckets: [2ms, 4ms, 8ms, 16ms, 32ms, 64ms, 128ms, 256ms, 512ms, 1024ms, 2048ms, 4096ms, 8192ms, 16s]
                   exemplars:
                       enabled: true
-                  # Bounded attributes only (never ids, full URLs, query text or user values). gRPC status appears
-                  # under both semconv names, depending on the SDK.
+                  # Bounded attributes only (never ids, full URLs, query text or user values). gRPC status and the
+                  # messaging system appear under several semconv names, depending on the SDK.
                   dimensions:
                       - name: http.request.method
                       - name: http.response.status_code
@@ -112,10 +112,12 @@
                       - name: rpc.method
                       - name: rpc.grpc.status_code
                       - name: rpc.response.status_code
+                      - name: rpc.status_code
                       - name: db.system.name
                       - name: db.operation.name
                       - name: db.response.status_code
                       - name: messaging.system
+                      - name: messaging.system.name
                       - name: messaging.operation.type
                       - name: messaging.destination.name
                       - name: error.type
