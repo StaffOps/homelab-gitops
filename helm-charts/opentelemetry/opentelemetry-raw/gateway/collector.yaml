@@ -85,7 +85,21 @@
                       - context: datapoint
                         statements:
                             - delete_key(attributes, "collector.instance.id")
+              # Span metrics input only (Tempo keeps the original spans). messaging.destination.name is unbounded:
+              # RabbitMQ writes <exchange>:<routing key>[:<queue>] and RPC reply queues are server-generated
+              # (amq.gen-<random>). 1) the low-cardinality template wins when the SDK sets it; 2) reply queues fold
+              # into one value; 3) RabbitMQ without a template keeps only the exchange.
+              transform/span_metrics_input:
+                  error_mode: ignore
+                  trace_statements:
+                      - context: span
+                        statements:
+                            - delete_key(span.attributes, "messaging.destination.name") where span.attributes["messaging.destination.template"] != nil
+                            - replace_pattern(span.attributes["messaging.destination.name"], "amq\\.gen-[A-Za-z0-9_.-]+", "amq.gen-*")
+                            - replace_pattern(span.attributes["messaging.destination.name"], "^([^:]*):.*$", "$$1") where span.attributes["messaging.system"] == "rabbitmq" or span.attributes["messaging.system.name"] == "rabbitmq"
           connectors:
+              # traces → traces/span_metrics, so the transform above never touches what goes to Tempo
+              forward/span_metrics: {}
               # RED metrics of every span, computed here on 100 % of the spans of both clusters (no sampling
               # anywhere; with tail sampling this pipeline would have to stay before it). Prometheus names:
               # traces_span_metrics_calls_total, traces_span_metrics_duration_seconds_{bucket,sum,count};
@@ -120,6 +134,7 @@
                       - name: messaging.system.name
                       - name: messaging.operation.type
                       - name: messaging.destination.name
+                      - name: messaging.destination.template
                       - name: error.type
                   # The resource of a series is the first one seen for its key, so every attribute that must follow
                   # a change (service.version on a deploy) is in the key. Never per-pod ids (service.instance.id):
@@ -175,7 +190,11 @@
                   traces:
                       receivers: [otlp, otlp/external]
                       processors: [memory_limiter, resource/cluster, batch]
-                      exporters: [otlp_grpc/tempo, span_metrics, service_graph]
+                      exporters: [otlp_grpc/tempo, forward/span_metrics]
+                  traces/span_metrics:
+                      receivers: [forward/span_metrics]
+                      processors: [transform/span_metrics_input]
+                      exporters: [span_metrics, service_graph]
                   metrics:
                       receivers: [otlp, otlp/external]
                       processors: [memory_limiter, resource/cluster, batch]
