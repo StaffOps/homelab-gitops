@@ -2,9 +2,9 @@
 # default /etc/cni/net.d, so no platform override). Gateway API CRDs are installed by bootstrap.sh.
 # Workloads join the mesh with the namespace label istio.io/dataplane-mode=ambient.
 repositories:
-    # official OCI registry: the old storage.googleapis.com index answers 403 since 2026-12
+    # Istio moved its charts: storage.googleapis.com and gcr.io answer 403 to anonymous pulls (1.30 is the last there)
     - name: istio
-      url: gcr.io/istio-release/charts
+      url: ghcr.io/istio/release/charts
       oci: true
     - name: bedag
       url: https://bedag.github.io/helm-charts
