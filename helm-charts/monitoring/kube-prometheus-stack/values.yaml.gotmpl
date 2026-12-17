@@ -99,8 +99,10 @@ prometheus:
         # and shown on panels linking to Tempo (Prometheus datasource exemplarTraceIdDestinations below)
         enableFeatures:
             - exemplar-storage
+        # In-memory ring buffer: ~36 exemplars/s on 2026-12-16 filled 100k in ~47 min; 5M keeps ~1.5 days
+        # (otel-libs soaks check exemplars over 30 h). Roughly 100 B each, ~0.5 GiB at full size.
         exemplars:
-            maxSize: 100000
+            maxSize: 5000000
         # 45 days for the per-type dashboards (Backstage metrics survey). Sized on 2026-11-19: ~1 GB/day of blocks
         # (5 GB after 5.5 days, both clusters), so ~45 GB at 45 days; retentionSize caps it first if ingestion grows.
         # Node disk 234 GB, 52 % free before the change.
